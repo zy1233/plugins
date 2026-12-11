@@ -23,6 +23,29 @@ skill in a short priming turn before the user's words are sent; the working
 directory is repeated in every turn's text; the tool-name mapping is kept
 inside the frame budget.
 
+The priming turn is a real model turn: it costs quota on every new thread
+regardless of the language you write in (its short instruction is in Chinese;
+the reply is discarded). Set env `NATIVE_PRIME=0` to skip it — the request
+then carries the first-step note in its own text instead, which also works
+but leaves the load decision to the request turn.
+
+## Vendor-facing identity
+
+- Nothing sent to Amazon names the gateway. The device is registered under a
+  neutral name (`QuickWay Client 1` … `QuickWay Client 4`), and the routing
+  text refers to it by that name and id only.
+- The client identity (surfaceType / appVersion) is read from the installed
+  upstream plugin's source at load time, so this bridge presents the same
+  desktop client as the pinned upstream dependency on the same OAuth session.
+  The dependency is pinned to an exact version, so the identity moves when
+  this package bumps that dependency — both paths then use the same copy.
+  The upstream `surfaceType` / `appVersion` options are honoured here too.
+- Device ids are deterministic per host and slot (at most four), built from
+  the session store's per-host random `device_id`: two hosts on one account
+  never compute the same ids. putOutpost upserts by id, so a gateway restart
+  re-registers the same devices instead of accumulating new registrations on
+  the account, and a slot is only reused once its unregister has settled.
+
 ## How it hooks in
 
 - Provider id stays `aws-quick`. Accounts signed in through upstream are used
@@ -37,8 +60,20 @@ inside the frame budget.
 
 ## Reliability
 
-Regression-tested (`npm test`, 36 checks):
+Regression-tested (`npm test`, 46 checks; also green under `bun test`):
 
+- The package loaded the way the host loads it (plugin export, auth.loader,
+  the returned fetch) registers a device and answers with a native response
+  id — a text-convention fallback cannot pass this test.
+
+- No vendor-bound request (device registration, socket URL, any frame) names
+  the gateway; surface and app version on the wire equal the pinned
+  upstream's values, and the identity reader follows a bumped constant.
+- Two hosts on one account register different device ids; a restarted host
+  with the same per-host device_id reuses its ids; a slot is only reused
+  after its unregister settles (vendor-side registry replayed in order).
+- The surfaceType / appVersion options reach every vendor-bound frame.
+- qbs calls go through the injected fetch (`fetchImpl`), like upstream's.
 - A thread abandoned because the tool set changed releases its device at once.
 - A new thread never fails for capacity while older threads only wait for
   tool results.
